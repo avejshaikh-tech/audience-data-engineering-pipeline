@@ -34,5 +34,13 @@ The staging, dimension and fact inserts use `ON CONFLICT DO NOTHING` with unique
 ## Notes
 - This is a local learning project, not a deployed production system.
 - The SQL schema was added for repository reproducibility and should be verified against your local PostgreSQL schema before using an existing database.
-- Automated tests currently validate the processed sample CSV files, not the live database or full end-to-end run.
+- Unit tests cover the validation rules. The CI integration job runs the full pipeline against a temporary PostgreSQL database.
 - The provided CSV data is sample event data. Do not upload proprietary customer or employer data.
+
+## Run with Docker
+1. Copy `.env.example` to `.env` and set a local password.
+2. Run `docker compose up --build --abort-on-container-exit --exit-code-from pipeline`.
+3. Remove containers and the database volume with `docker compose down -v`.
+
+## CI pipeline (GitHub Actions)
+Lint and unit tests → integration test with PostgreSQL → Docker build → Trivy scan → publish to GitHub Container Registry (pushes to `main` only).

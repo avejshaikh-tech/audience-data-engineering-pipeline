@@ -1,4 +1,5 @@
 import os
+
 import pandas as pd
 import psycopg2
 from dotenv import load_dotenv
@@ -20,24 +21,23 @@ conn = psycopg2.connect(
 print("Database connection successful")
 
 try:
-    with conn:
-        with conn.cursor() as cursor:
-            # Step 4: Insert each validated event
-            for _, row in df.iterrows():
-                cursor.execute(
-                    """
+    with conn, conn.cursor() as cursor:
+        # Step 4: Insert each validated event
+        for _, row in df.iterrows():
+            cursor.execute(
+                """
                     INSERT INTO staging_audience_events
                         (event_id, user_id, event_type, event_timestamp)
                     VALUES (%s, %s, %s, %s)
                     ON CONFLICT (event_id) DO NOTHING
                     """,
-                    (
-                        row["event_id"],
-                        row["user_id"],
-                        row["event_type"],
-                        row["event_timestamp"]
-                    )
+                (
+                    row["event_id"],
+                    row["user_id"],
+                    row["event_type"],
+                    row["event_timestamp"]
                 )
+            )
 
     print("Data loading completed successfully")
     print("Records read from CSV:", len(df))

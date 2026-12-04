@@ -1,6 +1,6 @@
+import logging
 import subprocess
 import sys
-import logging
 from pathlib import Path
 
 # Find the project directory
