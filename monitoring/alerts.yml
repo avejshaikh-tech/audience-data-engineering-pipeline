@@ -1,0 +1,18 @@
+groups:
+  - name: host
+    rules:
+      - alert: ExporterDown
+        expr: up{job="node"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Node exporter is not reachable" }
+      - alert: HighCpu
+        expr: 100 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100 > 80
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "CPU above 80%" }
+      - alert: LowMemory
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.15
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Less than 15% memory available" }

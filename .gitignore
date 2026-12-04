@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Terraform and local backups
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+tfplan
+destroyplan
+backups/

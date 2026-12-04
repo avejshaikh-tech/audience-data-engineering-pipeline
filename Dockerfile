@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY run_pipeline.py .
 COPY src/ src/
 COPY data/raw/ data/raw/
+COPY sql/ sql/
 
 # Run as a non-root user that can write only the output folders
 RUN useradd --create-home appuser \

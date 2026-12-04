@@ -9,3 +9,8 @@ __pycache__
 logs
 tests
 *.png
+infra
+scripts
+monitoring
+docs
+backups
