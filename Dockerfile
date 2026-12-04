@@ -2,8 +2,15 @@ FROM python:3.13-slim
 
 WORKDIR /app
 
+# Apply operating system security fixes released after the base image was built
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip is only needed at build time; removing it also removes its bundled libraries
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip
 
 COPY run_pipeline.py .
 COPY src/ src/
