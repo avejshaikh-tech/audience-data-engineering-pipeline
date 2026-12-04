@@ -32,7 +32,30 @@ Sample dataset: **14 input rows, 10 accepted rows, 4 rejected rows (including 1 
 The staging, dimension and fact inserts use `ON CONFLICT DO NOTHING` with unique/primary keys to avoid inserting the same keys twice. This does **not** update changed records; it is not an UPSERT implementation.
 
 ## Notes
-- This is a local learning project, not a deployed production system.
+- This is a learning project built with production-style practices. It is not a production system.
 - The SQL schema was added for repository reproducibility and should be verified against your local PostgreSQL schema before using an existing database.
-- Automated tests currently validate the processed sample CSV files, not the live database or full end-to-end run.
+- Unit tests cover the validation rules. The CI integration job runs the full pipeline against a temporary PostgreSQL database.
 - The provided CSV data is sample event data. Do not upload proprietary customer or employer data.
+
+## Run with Docker
+1. Copy `.env.example` to `.env` and set a local password.
+2. Run `docker compose up --build --abort-on-container-exit --exit-code-from pipeline`.
+3. Remove containers and the database volume with `docker compose down -v`.
+
+## CI pipeline (GitHub Actions)
+Lint and unit tests → integration test with PostgreSQL → Docker build → Trivy scan → publish to GitHub Container Registry (pushes to `main` only).
+
+## DevOps architecture
+```
+pull request -> CI: Terraform validate, lint, tests, database test, image build and scan
+manual deploy -> approval -> OIDC login -> ECR -> SSM -> EC2 (pipeline + PostgreSQL containers) -> CloudWatch logs
+```
+See [setup](docs/SETUP.md) and the [runbook](docs/RUNBOOK.md).
+
+## Known limitations
+- One server and a database container on its root disk: no high availability.
+- Local Terraform state.
+- Each deployment runs the batch pipeline once; there is no scheduler.
+- A pipeline failure shows in the workflow; the CloudWatch alarm covers server status checks only.
+- Prometheus and Grafana are for local practice.
+
