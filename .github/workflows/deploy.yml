@@ -36,6 +36,7 @@ jobs:
       REPOSITORY_URL: ${{ vars.ECR_REPOSITORY_URL }}
       INSTANCE_ID: ${{ vars.INSTANCE_ID }}
       LOG_GROUP: ${{ vars.LOG_GROUP }}
+      SNS_TOPIC_ARN: ${{ vars.SNS_TOPIC_ARN }}
     steps:
       - uses: actions/checkout@v7
 
@@ -83,10 +84,14 @@ jobs:
 
       - name: Deploy through SSM
         run: |
-          SCRIPT=$(base64 -w0 scripts/deploy.sh)
-          PARAMS=$(jq -cn --arg a "echo $SCRIPT | base64 -d > /tmp/deploy.sh" \
-            --arg b "bash /tmp/deploy.sh '$IMAGE' '$AWS_REGION' '$LOG_GROUP'" \
-            '{commands: [$a, $b]}')
+          [ -n "$SNS_TOPIC_ARN" ] || { echo "Set the SNS_TOPIC_ARN environment variable"; exit 1; }
+          BUNDLE=$(tar -cz scripts monitoring | base64 -w0)
+          PARAMS=$(jq -cn \
+            --arg a "set -e; rm -rf /tmp/release; mkdir -p /tmp/release" \
+            --arg b "echo $BUNDLE | base64 -d | tar -xz -C /tmp/release" \
+            --arg c "bash /tmp/release/scripts/deploy.sh '$IMAGE' '$AWS_REGION' '$LOG_GROUP'" \
+            --arg d "bash /tmp/release/scripts/monitoring.sh /tmp/release/monitoring '$AWS_REGION' '$SNS_TOPIC_ARN'" \
+            '{commands: [$a, $b, $c, $d]}')
           ID=$(aws ssm send-command --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript --parameters "$PARAMS" \
             --query Command.CommandId --output text)

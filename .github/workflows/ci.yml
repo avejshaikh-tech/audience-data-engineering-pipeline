@@ -76,8 +76,34 @@ jobs:
           echo "$result"
           test "$result" = "10|7|3|10"
 
+  monitoring:
+    needs: infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start the monitoring stack (same script as the server)
+        run: sudo bash scripts/monitoring.sh monitoring ap-south-1
+      - name: Check configuration files
+        run: |
+          docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+          sed -e 's|__TOPIC_ARN__|arn:aws:sns:ap-south-1:000000000000:ci-test|' -e 's|__REGION__|ap-south-1|' \
+            monitoring/alertmanager.sns.yml > /tmp/sns.yml
+          docker cp /tmp/sns.yml alertmanager:/tmp/sns.yml
+          docker exec alertmanager amtool check-config /tmp/sns.yml
+      - name: Check targets, alert rules, data sources and dashboards
+        run: |
+          retry() { for _ in $(seq 1 30); do if eval "$1"; then return 0; fi; sleep 3; done; echo "Failed: $1"; return 1; }
+          retry "curl -fsS http://127.0.0.1:9090/api/v1/targets | jq -e '[.data.activeTargets[] | select(.health==\"up\")] | length == 1'"
+          retry "curl -fsS http://127.0.0.1:9090/api/v1/alertmanagers | jq -e '.data.activeAlertmanagers | length == 1'"
+          retry "curl -fsS http://127.0.0.1:9090/api/v1/rules | jq -e '[.data.groups[].rules[]] | length == 4'"
+          retry "curl -fsS --get http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=node_filesystem_size_bytes{mountpoint=\"/\"}' | jq -e '.data.result | length > 0'"
+          AUTH="admin:$(sudo cut -d= -f2 /opt/audience/grafana.env)"
+          retry "curl -fsS -u '$AUTH' http://127.0.0.1:3000/api/datasources | jq -e '[.[].type] | sort == [\"cloudwatch\",\"prometheus\"]'"
+          retry "curl -fsS -u '$AUTH' 'http://127.0.0.1:3000/api/search?type=dash-db' | jq -e 'length == 2'"
+          retry "curl -fsS -u '$AUTH' http://127.0.0.1:3000/api/plugins/cloudwatch/settings | jq -e '.id == \"cloudwatch\"'"
+
   image:
-    needs: [infrastructure, integration]
+    needs: [infrastructure, integration, monitoring]
     runs-on: ubuntu-latest
     permissions:
       contents: read

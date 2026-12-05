@@ -141,6 +141,37 @@ resource "aws_iam_role_policy" "logs" {
   })
 }
 
+resource "aws_iam_role_policy_attachment" "cloudwatch_agent" {
+  role       = aws_iam_role.instance.name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
+resource "aws_iam_role_policy" "monitoring" {
+  name = "publish-alerts-and-read-metrics"
+  role = aws_iam_role.instance.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = "sns:Publish"
+        Resource = aws_sns_topic.alerts.arn
+      },
+      {
+        # Read-only access for the Grafana CloudWatch data source.
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:DescribeAlarms", "cloudwatch:GetMetricData",
+          "cloudwatch:GetMetricStatistics", "cloudwatch:ListMetrics",
+          "ec2:DescribeInstances", "ec2:DescribeRegions", "ec2:DescribeTags"
+        ]
+        Resource = "*"
+      }
+    ]
+  })
+}
+
 resource "aws_iam_instance_profile" "instance" {
   name = "${var.name}-instance"
   role = aws_iam_role.instance.name
@@ -156,12 +187,29 @@ resource "aws_instance" "app" {
   user_data = <<-EOF
     #!/bin/bash
     set -euxo pipefail
-    dnf install -y docker openssl
+    dnf install -y docker openssl amazon-cloudwatch-agent
     systemctl enable --now docker
+    cat > /opt/aws/amazon-cloudwatch-agent/etc/app.json <<'CFG'
+    {
+      "metrics": {
+        "namespace": "CWAgent",
+        "append_dimensions": { "InstanceId": "$${aws:InstanceId}" },
+        "aggregation_dimensions": [["InstanceId"]],
+        "metrics_collected": {
+          "mem": { "measurement": ["mem_used_percent"] },
+          "disk": { "measurement": ["used_percent"], "resources": ["/"] }
+        }
+      }
+    }
+    CFG
+    /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+      -a fetch-config -m ec2 -s -c file:/opt/aws/amazon-cloudwatch-agent/etc/app.json
   EOF
 
   metadata_options {
     http_tokens = "required"
+    # 2 lets Alertmanager and Grafana containers use the instance role.
+    http_put_response_hop_limit = 2
   }
 
   root_block_device {
@@ -190,17 +238,61 @@ resource "aws_sns_topic_subscription" "email" {
   endpoint  = var.alert_email
 }
 
-resource "aws_cloudwatch_metric_alarm" "status" {
-  alarm_name          = "${var.name}-status-check"
-  namespace           = "AWS/EC2"
-  metric_name         = "StatusCheckFailed"
-  dimensions          = { InstanceId = aws_instance.app.id }
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 3
-  threshold           = 1
+# ---------- CloudWatch alarms: each one emails through SNS ----------
+resource "aws_cloudwatch_log_metric_filter" "pipeline_errors" {
+  name           = "${var.name}-pipeline-errors"
+  log_group_name = aws_cloudwatch_log_group.app.name
+  pattern        = "?Traceback ?\"Pipeline failed\" ?\"Transformation failed\""
+
+  metric_transformation {
+    name      = "PipelineErrors"
+    namespace = var.name
+    value     = "1"
+  }
+}
+
+locals {
+  instance_dimension = { InstanceId = aws_instance.app.id }
+
+  alarms = {
+    status-check = {
+      namespace = "AWS/EC2", metric = "StatusCheckFailed", statistic = "Maximum"
+      dimensions = local.instance_dimension, period = 60, periods = 3, threshold = 1, missing = "missing"
+    }
+    high-cpu = {
+      namespace = "AWS/EC2", metric = "CPUUtilization", statistic = "Average"
+      dimensions = local.instance_dimension, period = 300, periods = 2, threshold = 80, missing = "missing"
+    }
+    high-memory = {
+      namespace = "CWAgent", metric = "mem_used_percent", statistic = "Average"
+      dimensions = local.instance_dimension, period = 300, periods = 2, threshold = 85, missing = "missing"
+    }
+    disk-full = {
+      namespace = "CWAgent", metric = "disk_used_percent", statistic = "Maximum"
+      dimensions = local.instance_dimension, period = 300, periods = 1, threshold = 80, missing = "missing"
+    }
+    pipeline-errors = {
+      namespace = var.name, metric = "PipelineErrors", statistic = "Sum"
+      dimensions = null, period = 60, periods = 1, threshold = 1, missing = "notBreaching"
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "this" {
+  for_each = local.alarms
+
+  alarm_name          = "${var.name}-${each.key}"
+  namespace           = each.value.namespace
+  metric_name         = each.value.metric
+  dimensions          = each.value.dimensions
+  statistic           = each.value.statistic
+  period              = each.value.period
+  evaluation_periods  = each.value.periods
+  threshold           = each.value.threshold
   comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = each.value.missing
   alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
 }
 
 # ---------- GitHub Actions login without stored keys (OIDC) ----------

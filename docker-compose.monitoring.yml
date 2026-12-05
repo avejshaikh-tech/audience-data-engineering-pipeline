@@ -10,10 +10,17 @@ services:
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
     ports: ["127.0.0.1:9090:9090"]
 
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    volumes:
+      - ./monitoring/alertmanager.local.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports: ["127.0.0.1:9093:9093"]
+
   grafana:
     image: grafana/grafana:13.3.2
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Set GRAFANA_PASSWORD in .env}
+      AWS_REGION: ap-south-1 # the CloudWatch dashboard only has data on AWS
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro

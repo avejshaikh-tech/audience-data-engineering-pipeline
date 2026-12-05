@@ -40,7 +40,7 @@ variable "create_oidc_provider" {
 }
 
 variable "alert_email" {
-  description = "Optional email for alarms"
+  description = "Email address that receives alarms (confirm the SNS email after apply)"
   type        = string
   default     = ""
 }
