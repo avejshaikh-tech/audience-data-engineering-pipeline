@@ -16,3 +16,8 @@ groups:
         for: 5m
         labels: { severity: warning }
         annotations: { summary: "Less than 15% memory available" }
+      - alert: DiskAlmostFull
+        expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) > 80
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Root disk above 80%" }

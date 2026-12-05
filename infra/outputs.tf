@@ -17,3 +17,7 @@ output "INSTANCE_ID" {
 output "LOG_GROUP" {
   value = aws_cloudwatch_log_group.app.name
 }
+
+output "SNS_TOPIC_ARN" {
+  value = aws_sns_topic.alerts.arn
+}

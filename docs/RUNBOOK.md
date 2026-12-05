@@ -9,7 +9,12 @@ Connect to the server: EC2 console > select the instance > Connect > Session Man
 | SSM command not accepted | Instance running and listed in Systems Manager | Wait after boot, then rerun |
 | Pipeline step failed | CloudWatch logs and workflow output | Fix the cause, or roll back |
 | Database not ready | `sudo docker logs audience-db` | Check disk space, restart the container |
-| Disk filling up | `df -h`, `sudo docker system df` | Remove unused images: `sudo docker image prune -a` |
+| `high-cpu` or `HighCpu` alert | `top`, `sudo docker stats --no-stream` | Find the process, restart the container |
+| `high-memory` or `LowMemory` alert | `free -h`, `sudo docker stats --no-stream` | Restart the heavy container or use a larger instance |
+| `pipeline-errors` alert | CloudWatch log group `/audience-pipeline/pipeline` | Fix the cause and redeploy |
+| `ExporterDown` alert | `sudo docker ps -a`, `sudo docker logs node-exporter` | `sudo docker start node-exporter` |
+| No alert email | SNS subscription confirmed, `sudo docker logs alertmanager` | Confirm the subscription, then retest |
+| `disk-full`, `DiskAlmostFull` or disk filling up | `df -h`, `sudo docker system df` | Remove unused images: `sudo docker image prune -a` |
 
 ## Rollback
 Run **Deploy to AWS** with `rollback_sha` set to an earlier commit that was deployed successfully.

@@ -1,0 +1,5 @@
+# Used locally and in CI: alerts are visible in Alertmanager but not sent anywhere.
+route:
+  receiver: none
+receivers:
+  - name: none

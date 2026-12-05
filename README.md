@@ -43,12 +43,16 @@ The staging, dimension and fact inserts use `ON CONFLICT DO NOTHING` with unique
 3. Remove containers and the database volume with `docker compose down -v`.
 
 ## CI pipeline (GitHub Actions)
-Lint and unit tests → integration test with PostgreSQL → Docker build → Trivy scan → publish to GitHub Container Registry (pushes to `main` only).
+Lint and unit tests → integration test with PostgreSQL → monitoring stack test → Docker build → Trivy scan → publish to GitHub Container Registry (pushes to `main` only).
 
 ## DevOps architecture
 ```
 pull request -> CI: Terraform validate, lint, tests, database test, image build and scan
 manual deploy -> approval -> OIDC login -> ECR -> SSM -> EC2 (pipeline + PostgreSQL containers) -> CloudWatch logs
+
+CloudWatch alarms (status, CPU, memory, disk, pipeline errors) -> SNS -> email
+node-exporter -> Prometheus -> Alertmanager -> SNS -> email
+Grafana reads Prometheus and CloudWatch (access through SSM port forwarding)
 ```
 See [setup](docs/SETUP.md) and the [runbook](docs/RUNBOOK.md).
 
@@ -56,6 +60,6 @@ See [setup](docs/SETUP.md) and the [runbook](docs/RUNBOOK.md).
 - One server and a database container on its root disk: no high availability.
 - Local Terraform state.
 - Each deployment runs the batch pipeline once; there is no scheduler.
-- A pipeline failure shows in the workflow; the CloudWatch alarm covers server status checks only.
-- Prometheus and Grafana are for local practice.
+- Monitoring runs on the same server it watches; if the server fails, only the CloudWatch alarms can report it.
+- Containers on the server can use the instance role (needed for Alertmanager and Grafana).
 

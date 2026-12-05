@@ -1,0 +1,14 @@
+# Template used on AWS. scripts/monitoring.sh fills in the two placeholders.
+route:
+  receiver: sns
+  group_by: [alertname]
+  group_wait: 30s
+  repeat_interval: 4h
+receivers:
+  - name: sns
+    sns_configs:
+      - topic_arn: "__TOPIC_ARN__"
+        sigv4:
+          region: "__REGION__"
+        subject: '[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'
+        send_resolved: true
