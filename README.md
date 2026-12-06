@@ -50,16 +50,32 @@ Lint and unit tests → integration test with PostgreSQL → monitoring stack te
 pull request -> CI: Terraform validate, lint, tests, database test, image build and scan
 manual deploy -> approval -> OIDC login -> ECR -> SSM -> EC2 (pipeline + PostgreSQL containers) -> CloudWatch logs
 
+manual maintenance -> approval -> OIDC login -> SSM -> Ansible on EC2 (patch, restart, data refresh)
+weekly systemd timer on EC2 -> Ansible patch run (reboots only when needed)
+
 CloudWatch alarms (status, CPU, memory, disk, pipeline errors) -> SNS -> email
 node-exporter -> Prometheus -> Alertmanager -> SNS -> email
 Grafana reads Prometheus and CloudWatch (access through SSM port forwarding)
 ```
 See [setup](docs/SETUP.md) and the [runbook](docs/RUNBOOK.md).
 
+## Server automation (Ansible)
+`ansible/site.yml` runs on the server through SSM, so no SSH port is opened. Each role has a tag:
+
+| Tag | Role | What it does |
+|---|---|---|
+| `baseline` | `baseline` | Installs Docker, chrony and dnf plugins, caps journald at 200 MB, installs a weekly patch timer |
+| `patch` | `patching` | Checks free disk space, applies OS updates, reboots only when needed and allowed, logs the run |
+| `restart` | `services` | Restarts the database and monitoring containers in order and waits for health checks |
+| `refresh` | `data_refresh` | Backs up PostgreSQL, reloads data with the deployed image, checks row counts, keeps 7 backups |
+
+Run it from **Actions > Server maintenance (Ansible)**. CI lints the playbooks and dry-runs patching on Amazon Linux 2023.
+
 ## Known limitations
 - One server and a database container on its root disk: no high availability.
 - Local Terraform state.
-- Each deployment runs the batch pipeline once; there is no scheduler.
+- Each deployment runs the batch pipeline once; there is no scheduler for the pipeline itself.
+- Ansible manages one server through a local connection; more servers would need an SSM-based inventory.
 - Monitoring runs on the same server it watches; if the server fails, only the CloudWatch alarms can report it.
 - Containers on the server can use the instance role (needed for Alertmanager and Grafana).
 

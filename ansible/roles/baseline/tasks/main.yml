@@ -1,0 +1,60 @@
+---
+- name: Install base packages
+  ansible.builtin.dnf:
+    name: [docker, chrony, dnf-plugins-core]
+    state: present
+
+- name: Keep Docker and time sync running
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [docker, chronyd]
+
+- name: Create the backup folder
+  ansible.builtin.file:
+    path: "{{ backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Create the journald settings folder
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Limit system log size so logs cannot fill the disk
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/size.conf
+    content: |
+      [Journal]
+      SystemMaxUse=200M
+    mode: "0644"
+  notify: Restart journald
+
+- name: Copy the playbooks to the server for the weekly patch run
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/"
+    dest: "{{ app_dir }}/ansible/"
+    owner: root
+    group: root
+    mode: "u=rwX,go="
+
+- name: Install the weekly patch service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop: [audience-patch.service, audience-patch.timer]
+  notify: Reload systemd
+
+- name: Apply systemd changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the weekly patch timer
+  ansible.builtin.systemd:
+    name: audience-patch.timer
+    state: started
+    enabled: true

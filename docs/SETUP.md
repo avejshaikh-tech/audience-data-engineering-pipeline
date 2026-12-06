@@ -31,6 +31,10 @@ Wait a few minutes after creating the server before the first deployment.
 - The workflow log ends with `Deployment succeeded`.
 - CloudWatch log group `/audience-pipeline/pipeline` contains the run output.
 
+### Server baseline (once, after the first deploy)
+Actions > Server maintenance (Ansible) > Run workflow, task `baseline`, then approve the job.
+This also installs the weekly patch timer (Monday 03:00 IST).
+
 ## 5. Monitoring on AWS
 Each deployment also starts node-exporter, Prometheus, Alertmanager and Grafana on the server.
 No inbound port is opened. Reach them with SSM port forwarding (needs the AWS CLI and the Session Manager plugin):

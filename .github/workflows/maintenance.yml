@@ -1,0 +1,64 @@
+name: Server maintenance (Ansible)
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "What to run on the server"
+        required: true
+        default: patch
+        type: choice
+        options: [patch, restart-services, refresh-data, baseline, all]
+      allow_reboot:
+        description: "Allow a reboot if the OS updates need one"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  maintain:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # same approval and OIDC role as the deploy workflow
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TASK: ${{ inputs.task }}
+      ALLOW_REBOOT: ${{ inputs.allow_reboot }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      INSTANCE_ID: ${{ vars.INSTANCE_ID }}
+      LOG_GROUP: ${{ vars.LOG_GROUP }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Run the playbook on the server through SSM
+        run: |
+          case "$TASK" in
+            patch) TAGS=patch ;;
+            restart-services) TAGS=restart ;;
+            refresh-data) TAGS=refresh ;;
+            baseline) TAGS=baseline ;;
+            all) TAGS=baseline,patch,restart ;;
+            *) echo "Unknown task: $TASK"; exit 1 ;;
+          esac
+          BUNDLE=$(tar -cz ansible | base64 -w0)
+          PARAMS=$(jq -cn \
+            --arg a "set -e; export HOME=/root; rm -rf /tmp/maint; mkdir -p /tmp/maint" \
+            --arg b "echo $BUNDLE | base64 -d | tar -xz --no-same-owner -C /tmp/maint" \
+            --arg c "command -v ansible-playbook >/dev/null || dnf install -y -q ansible-core" \
+            --arg d "cd /tmp/maint/ansible && ansible-playbook site.yml --tags '$TAGS' -e allow_reboot=$ALLOW_REBOOT -e aws_region='$AWS_REGION' -e log_group='$LOG_GROUP'" \
+            '{commands: [$a, $b, $c, $d]}')
+          bash scripts/ssm_run.sh "$INSTANCE_ID" "$PARAMS"

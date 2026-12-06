@@ -22,6 +22,27 @@ jobs:
       - name: Check shell scripts
         run: shellcheck scripts/*.sh
 
+  ansible:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install ansible-lint
+      - name: Lint and syntax-check the playbooks
+        working-directory: ansible
+        run: |
+          ansible-playbook site.yml --syntax-check
+          ansible-lint site.yml
+      - name: Dry run patching on Amazon Linux 2023 (same OS as the server)
+        run: |
+          docker run --rm -v "$PWD/ansible:/src:ro" amazonlinux:2023 bash -c '
+            set -e
+            dnf install -y -q ansible-core dnf-plugins-core
+            cp -r /src /ansible && cd /ansible
+            ansible-playbook site.yml --tags patch --check -e ansible_become=false'
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -103,7 +124,7 @@ jobs:
           retry "curl -fsS -u '$AUTH' http://127.0.0.1:3000/api/plugins/cloudwatch/settings | jq -e '.id == \"cloudwatch\"'"
 
   image:
-    needs: [infrastructure, integration, monitoring]
+    needs: [infrastructure, integration, monitoring, ansible]
     runs-on: ubuntu-latest
     permissions:
       contents: read

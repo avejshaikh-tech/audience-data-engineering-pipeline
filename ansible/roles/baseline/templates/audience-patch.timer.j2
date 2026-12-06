@@ -1,0 +1,11 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Run audience-patch.service every week
+
+[Timer]
+OnCalendar={{ patch_schedule }}
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
