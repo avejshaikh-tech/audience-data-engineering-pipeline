@@ -1,0 +1,70 @@
+---
+# Data volume refresh: back up the database, reload it from the current
+# pipeline image, check the row counts, and keep only recent backups.
+- name: Read the image of the last deployment
+  ansible.builtin.slurp:
+    src: "{{ app_dir }}/current_image"
+  register: current_image_file
+
+- name: Set the image and backup file name
+  ansible.builtin.set_fact:
+    pipeline_image: "{{ current_image_file.content | b64decode | trim }}"
+    backup_file: "{{ backup_dir }}/company_db_{{ ansible_facts.date_time.iso8601_basic_short }}.sql.gz"
+
+- name: Back up the database before the refresh
+  ansible.builtin.shell: |
+    set -o pipefail
+    docker exec audience-db pg_dump -U postgres company_db | gzip > {{ backup_file }}
+    gzip -t {{ backup_file }}
+  args:
+    executable: /bin/bash
+    creates: "{{ backup_file }}"
+
+- name: Protect the backup file
+  ansible.builtin.file:
+    path: "{{ backup_file }}"
+    mode: "0600"
+
+- name: Reload the data with the deployed pipeline image
+  ansible.builtin.command:
+    argv: >-
+      {{ ['docker', 'run', '--rm', '--network', 'audience',
+          '--env-file', app_dir ~ '/app.env']
+         + (['--log-driver', 'awslogs',
+             '--log-opt', 'awslogs-region=' ~ aws_region,
+             '--log-opt', 'awslogs-group=' ~ log_group] if log_group else [])
+         + [pipeline_image] }}
+  changed_when: true
+
+- name: Count rows in the fact table
+  ansible.builtin.command: >-
+    docker exec audience-db psql -U postgres -d company_db -tA
+    -c "SELECT count(*) FROM fact_audience_events"
+  register: fact_rows
+  changed_when: false
+
+- name: Fail if the fact table is empty after the refresh
+  ansible.builtin.assert:
+    that: fact_rows.stdout | trim | int > 0
+    fail_msg: "fact_audience_events is empty. Restore from {{ backup_file }}."
+
+- name: Find database backups
+  ansible.builtin.find:
+    paths: "{{ backup_dir }}"
+    patterns: "company_db_*.sql.gz"
+  register: backups
+
+- name: Delete backups beyond the newest {{ backups_to_keep }}
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ (backups.files | sort(attribute='mtime', reverse=true))[backups_to_keep | int:] }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+
+- name: Record the refresh
+  ansible.builtin.lineinfile:
+    path: "{{ maintenance_log }}"
+    line: "{{ ansible_facts.date_time.iso8601 }} refresh rows={{ fact_rows.stdout | trim }} backup={{ backup_file }}"
+    create: true
+    mode: "0640"

@@ -1,0 +1,21 @@
+---
+# Server maintenance for the audience pipeline host.
+# Run one part with a tag:
+#   baseline - packages, time sync, log limits, weekly patch timer
+#   patch    - OS updates, reboot only when needed and allowed
+#   restart  - restart containers and wait until they are healthy
+#   refresh  - back up the database, then reload it with the current image
+- name: Maintain the audience pipeline server
+  hosts: app
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: baseline
+      tags: [baseline]
+    - role: patching
+      tags: [patch]
+    - role: services
+      tags: [restart]
+    - role: data_refresh
+      tags: [refresh]

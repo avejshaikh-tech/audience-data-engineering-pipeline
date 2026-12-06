@@ -1,0 +1,27 @@
+---
+app_dir: /opt/audience
+backup_dir: /opt/audience/backups
+maintenance_log: /var/log/audience-maintenance.log
+
+# Patching
+patch_security_only: false # true = security updates only
+patch_min_free_percent: 10 # stop if the root disk has less free space
+allow_reboot: false # the workflow input sets this; the weekly timer sets true
+patch_schedule: "Sun *-*-* 21:30:00" # UTC = Monday 03:00 IST
+
+# Services, in restart order (the database first)
+managed_containers:
+  - audience-db
+  - node-exporter
+  - prometheus
+  - alertmanager
+  - grafana
+health_checks:
+  - { name: prometheus, url: "http://127.0.0.1:9090/-/ready" }
+  - { name: alertmanager, url: "http://127.0.0.1:9093/-/ready" }
+  - { name: grafana, url: "http://127.0.0.1:3000/api/health" }
+
+# Data refresh
+backups_to_keep: 7
+aws_region: ap-south-1
+log_group: "" # empty = keep pipeline logs on the server

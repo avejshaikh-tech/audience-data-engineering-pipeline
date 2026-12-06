@@ -1,0 +1,41 @@
+---
+- name: List containers on the server
+  ansible.builtin.command: docker ps -a --format '{{ "{{.Names}}" }}'
+  register: containers
+  changed_when: false
+  check_mode: false
+
+- name: Restart each managed container that exists
+  ansible.builtin.command: docker restart {{ item }}
+  loop: "{{ managed_containers | select('in', containers.stdout_lines) | list }}"
+  changed_when: true
+
+- name: Wait for the database to accept connections
+  ansible.builtin.command: docker exec audience-db pg_isready -h 127.0.0.1 -U postgres -d company_db
+  register: db_ready
+  until: db_ready.rc == 0
+  retries: 30
+  delay: 2
+  changed_when: false
+  when: "'audience-db' in containers.stdout_lines"
+
+- name: Wait for the monitoring services to report healthy
+  ansible.builtin.uri:
+    url: "{{ item.url }}"
+    status_code: 200
+  register: health
+  until: health.status == 200
+  retries: 30
+  delay: 3
+  loop: "{{ health_checks | selectattr('name', 'in', containers.stdout_lines) | list }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Record the restart
+  ansible.builtin.lineinfile:
+    path: "{{ maintenance_log }}"
+    line: >-
+      {{ ansible_facts.date_time.iso8601 }} restart
+      containers={{ managed_containers | select('in', containers.stdout_lines) | join(',') }}
+    create: true
+    mode: "0640"

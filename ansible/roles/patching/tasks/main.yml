@@ -1,0 +1,58 @@
+---
+- name: Install the tool that reports whether a reboot is needed
+  ansible.builtin.dnf:
+    name: dnf-plugins-core
+    state: present
+
+- name: Read free space on the root disk
+  ansible.builtin.command: df --output=pcent /
+  register: root_disk
+  changed_when: false
+  check_mode: false
+
+- name: Stop if the disk is too full to patch safely
+  ansible.builtin.assert:
+    that: (100 - (root_disk.stdout_lines[-1] | trim | replace('%', '') | int)) >= patch_min_free_percent
+    fail_msg: "Root disk has less than {{ patch_min_free_percent }}% free. Free space before patching."
+
+# Patching means installing the latest packages, so package-latest is expected here.
+- name: Apply OS updates
+  ansible.builtin.dnf:
+    name: "*"
+    state: latest # noqa: package-latest
+    security: "{{ patch_security_only }}"
+    update_only: true
+  register: patch_result
+
+- name: Check whether the updates need a reboot
+  ansible.builtin.command: dnf needs-restarting -r
+  register: reboot_check
+  changed_when: false
+  failed_when: reboot_check.rc not in [0, 1]
+  check_mode: false
+
+- name: Record the patch run
+  ansible.builtin.lineinfile:
+    path: "{{ maintenance_log }}"
+    line: >-
+      {{ ansible_facts.date_time.iso8601 }} patch
+      changed={{ patch_result.changed }}
+      reboot_needed={{ reboot_check.rc == 1 }}
+      reboot_allowed={{ allow_reboot | bool }}
+    create: true
+    mode: "0640"
+
+- name: Schedule a reboot in 1 minute (containers start again on their own)
+  ansible.builtin.command: shutdown -r +1 "Reboot after OS patching"
+  when:
+    - reboot_check.rc == 1
+    - allow_reboot | bool
+  changed_when: true
+
+- name: Report the result
+  ansible.builtin.debug:
+    msg: >-
+      Updates applied: {{ patch_result.changed }}.
+      Reboot needed: {{ reboot_check.rc == 1 }}.
+      {{ 'Rebooting in 1 minute.' if (reboot_check.rc == 1 and allow_reboot | bool)
+         else ('Run again with reboot allowed.' if reboot_check.rc == 1 else '') }}

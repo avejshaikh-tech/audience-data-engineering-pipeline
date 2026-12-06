@@ -1,0 +1,4 @@
+---
+# Registered variables in this small project use short names, not role prefixes.
+skip_list:
+  - var-naming[no-role-prefix]
